@@ -1,0 +1,568 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Snake</title>
+<style>
+
+* {
+    margin: 0;
+}
+
+body {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    flex-direction: column;
+    height: 100vh;
+    font-family: sans-serif;
+}
+
+body p {
+    font-size: xx-large;
+    margin-bottom: 1%;
+}
+
+canvas#field {
+    border: 2px solid black;
+    border-radius: 5px;
+    height: 80%;
+    background-color: palegreen;
+}
+
+p#paused {
+    visibility: hidden;
+    font-size: 1000%;
+    z-index: 1;
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    user-select: none;
+    color: white;
+    -webkit-text-stroke: 2px black;
+}
+
+#info {
+    position: absolute;
+    left: 10px;
+    width: 20%;
+    font-size: x-large;
+}
+
+#info #dismiss {
+    color: grey;
+    cursor: pointer;
+}
+
+#newGame {
+    position: absolute;
+    right: 10px;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    flex-direction: column;
+    padding: 10px;
+    border: 2px black solid;
+    background-color: whitesmoke;
+}
+
+#newGame hr {
+    margin: 10px auto;
+    width: 100%;
+}
+
+#newGame span {
+    width: 100%;
+    padding: 5px 0;
+}
+
+#newGame label {
+    float: left;
+}
+
+#newGame input {
+    margin-left: 10px;
+    float: right;
+}
+
+#newGame button {
+    width: 100%;
+    padding: 5px;
+    margin-top: 10px;
+    border: 0;
+    border-radius: 5px;
+    background-color: rgb(253, 180, 44);
+    font-size: medium;
+    cursor: pointer;
+}
+
+#newGame button:hover {
+    background-color: rgb(228, 165, 50);
+}
+
+footer {
+    position: absolute;
+    bottom: 0;
+    text-align: center;
+    font-size: smaller;
+    width: 100%;
+    background-color: rgb(90%, 90%, 90%);
+}
+
+</style>
+<script>
+
+// Creates a new snake which is initially in the center and has:
+// - array of body tiles
+// - current direction of movement
+// - buffered input for next couple moves
+function initSnake(length, fieldSize) {
+    if (length < 1 || 2 * length - 1 > fieldSize) {
+        throw "Invalid snake size";
+    }
+    
+    const center = Math.floor(fieldSize / 2);
+    return {
+        segments: range(length).map(i => [center - i, center]),
+        direction: "RIGHT",
+        buffered: []
+    };
+}
+
+// Snake movement
+
+// Move a snake one tile. Also:
+// - pull buffered input;
+// - report about eating apple/dying
+// - grow
+function advanceSnake(snake, apple, fieldSize) {
+    if (snake.buffered.length > 0) {
+        snake.direction = snake.buffered.shift();
+    }
+
+    const oldHead = snake.segments[0];
+    const newHead = nextTile(oldHead, snake.direction);
+
+    if (isCollision(newHead, fieldSize, snake.segments.slice(0, -1))) {
+        return "DEAD";
+    } else if (newHead[0] === apple[0] && newHead[1] === apple[1]) {
+        snake.segments.unshift(newHead);
+        return "APPLE";
+    } else {   
+        snake.segments.unshift(newHead);        
+        snake.segments.pop();
+        return null;
+    }
+}
+
+// 'Moves' 1 tile in given direction
+function nextTile([x, y], direction) {
+    switch (direction) {
+        case    "UP":   return [x,     y - 1];
+        case  "LEFT":   return [x - 1, y    ];
+        case  "DOWN":   return [x,     y + 1];
+        case "RIGHT":   return [x + 1, y    ]; 
+        default:        return [x,     y    ];
+    }
+}
+
+// Checks if given coords are out-of-bounds or one of given tiles
+function isCollision([x, y], fieldSize, excluded = []) {
+    return x < 0 || x >= fieldSize
+        || y < 0 || y >= fieldSize
+        || excluded.some(([sx, sy]) => ( sx === x && sy === y))
+}
+
+// Rendering functions
+
+// Clears the screen and then draws all objects
+function drawAll(config, state) {
+    const ctx = state.ctx;
+
+    clearCanvas(ctx, config.canvasSize);
+    drawSnake(ctx, state.snake, config.tileSize, config.fieldSize);
+    drawApple(ctx, state.apple, config.tileSize);
+    if (config.isGridEnabled) drawGridLines(ctx, config);
+}
+
+// Called before drawing new frame
+function clearCanvas(ctx, size) {
+    ctx.clearRect(0, 0, size, size);
+}
+
+// Draw square at given coords (indices rather than pixels)
+function drawTile(ctx, [x, y], tileSize, color = "black") {
+    ctx.fillStyle = color;
+    ctx.fillRect(x * tileSize, y * tileSize, tileSize, tileSize);
+}
+
+// Draw all body tiles (shifting color) and eyes
+function drawSnake(ctx, snake, tileSize, fieldSize) {
+    snake.segments.forEach(
+        (segment, ind) => drawTile(ctx, segment, tileSize,
+            `rgb(0 0 ${255 * ind / (fieldSize * fieldSize)})`)
+    );
+    drawSnakeEyes(ctx, snake.segments[0], tileSize, snake.direction);
+}
+
+// Draw 2 small squares facing in the given direction
+function drawSnakeEyes(ctx, [x, y], tileSize, direction) {
+    ctx.fillStyle = "whitesmoke";
+    // top-left
+    if (direction === "UP" || direction === "LEFT")
+        ctx.fillRect((x + 1/6) * tileSize, (y + 1/6) * tileSize, tileSize / 6, tileSize / 6);
+    // top-right
+    if (direction === "UP" || direction === "RIGHT")
+        ctx.fillRect((x + 2/3) * tileSize, (y + 1/6) * tileSize, tileSize / 6, tileSize / 6);
+    // bottom-left
+    if (direction === "DOWN" || direction === "LEFT")
+        ctx.fillRect((x + 1/6) * tileSize, (y + 2/3) * tileSize, tileSize / 6, tileSize / 6);
+    // bottom-right
+    if (direction === "DOWN" || direction === "RIGHT")
+        ctx.fillRect((x + 2/3) * tileSize, (y + 2/3) * tileSize, tileSize / 6, tileSize / 6);
+}
+
+// Draw apple (red smaller rhombus)
+function drawApple(ctx, [x, y], tileSize) {
+    ctx.fillStyle = "red";
+    ctx.beginPath();
+    ctx.moveTo((x + 1/2) * tileSize, (y + 1/6) * tileSize);
+    ctx.lineTo((x + 5/6) * tileSize, (y + 1/2) * tileSize);
+    ctx.lineTo((x + 1/2) * tileSize, (y + 5/6) * tileSize);
+    ctx.lineTo((x + 1/6) * tileSize, (y + 1/2) * tileSize);
+    ctx.closePath();
+    ctx.fill();
+}
+
+// Optional, draw tile separators
+function drawGridLines(ctx, config) {
+    const { fieldSize, tileSize, canvasSize } = config;
+    
+    ctx.lineWidth = 0.5;
+    ctx.strokeStyle = "black";
+
+    for (let i = 1; i < fieldSize; i++) {
+        // horizontal
+        ctx.beginPath();
+        ctx.moveTo(0,          i * tileSize);
+        ctx.lineTo(canvasSize, i * tileSize);
+        ctx.stroke();
+        // vertical
+        ctx.beginPath();
+        ctx.moveTo(i * tileSize, 0         );
+        ctx.lineTo(i * tileSize, canvasSize);
+        ctx.stroke();
+    }
+}
+
+// Controls
+
+// Callback for onkeydown event
+function keyDown(event) {
+    const [config, state] = [$config, $state];
+    const action = parseInput(event.code);
+
+    if (state.isGameActive) {
+        if (action === "PAUSE") {
+            togglePause(config, state);
+        } else if (!state.isGamePaused) {
+            const prevDirection = state.snake.buffered.at(-1) || state.snake.direction;        
+            if (canChangeDirection(prevDirection, action)
+                && state.snake.buffered.length < config.maxBufferedLen) {
+                state.snake.buffered.push(action);
+            }
+        }
+    } else if (action === "START") {
+        newGame();
+    }
+}
+
+// Get action from user input
+function parseInput(keyCode) {
+    switch (keyCode) {
+        case "KeyW":
+        case "KeyI":
+        case "ArrowUp":
+            return "UP";
+        case "KeyA":
+        case "KeyJ":
+        case "ArrowLeft":
+            return "LEFT";
+        case "KeyS":
+        case "KeyK":
+        case "ArrowDown":
+            return "DOWN";
+        case "KeyD":
+        case "KeyL":
+        case "ArrowRight":
+            return "RIGHT";
+        case "KeyP":
+        case "Escape":
+            return "PAUSE";
+        case "Enter":
+            return "START";
+        default:
+            return null;
+    }
+}
+
+// Can only rotate by 90 deg. at a time
+function canChangeDirection(fromDir, toDir) {
+    switch (fromDir) {
+        case "UP":
+        case "DOWN":
+            return toDir === "LEFT" || toDir === "RIGHT";
+        case "LEFT":
+        case "RIGHT":
+            return toDir === "UP" || toDir === "DOWN";
+        default:
+            return false;
+    }
+}
+
+// Main game logic
+
+// Callback to start new game
+function newGame() {
+    const [config, state] = [$config, $state];
+
+    if (!getSettings(config)) {
+        return;
+    }
+    
+    state.snake = initSnake(config.snakeInitialSize, config.fieldSize);
+    state.apple = randomLocation(config.fieldSize, state.snake.segments);
+    state.isGameActive = true;
+    state.isGamePaused = false;
+    state.score = 0;
+    
+    document.getElementById("newGame").style.visibility = "hidden";
+    document.getElementById("score").innerHTML = "0";
+    
+    drawAll(config, state);
+    unpause(config, state);
+}
+
+// Get settings for new game into config.
+// Returns whether all was valid.
+function getSettings(config) {
+    config.isGridEnabled = document.getElementById("cfgGrid").checked;
+
+    const fieldSize = parseInt(document.getElementById("cfgField").value);
+    if (isNaN(fieldSize) || fieldSize < 5 || fieldSize > 20) {
+        alert("Enter valid field size (5-20)");
+        return false;
+    } else {
+        config.fieldSize = fieldSize;
+        config.tileSize = config.canvasSize / config.fieldSize;
+    }
+
+    const speed = Number(document.getElementById("cfgSpeed").value) / 100;
+    if (isNaN(speed) || speed < 0.5 || speed > 3.0) {
+        alert("Enter valid game speed (50-300)");
+        return false;
+    } else {
+        const baseTimeout = 350;
+        config.intervalTimeout = baseTimeout / speed;
+    }
+
+    return true;
+}
+
+// Called after snake colliding or eating las apple.
+// Roughly goes back to fresh page
+function gameFinish(state, isWin) {
+    state.isGameActive = false;
+
+    clearInterval(state.intervalId);
+    state.intervalId = null;
+
+    document.getElementById("newGame").style.visibility = "visible";
+    document.getElementById("status").innerHTML = isWin ? "Congratulations! You win! 👑" : "Game Over";
+}
+
+// Called at regular intervals while game is running and unpaused
+function gameLoop(config, state) {
+    const result = advanceSnake(state.snake, state.apple, config.fieldSize);
+    switch (result) {
+        case "DEAD":
+            gameFinish(state, false);
+            break;
+        case "APPLE":
+            incrementScore(state);
+            state.apple = randomLocation(config.fieldSize, state.snake.segments);
+            if (state.apple === null) {
+                gameFinish(state, true);
+            }
+            break;
+    }
+    drawAll(config, state);
+}
+
+// Switch between running and paused states
+function togglePause() {
+    const [config, state] = [$config, $state];
+    if (state.isGameActive) {
+        if (state.isGamePaused) {
+            unpause(config, state);
+        } else {
+            pause(state);
+        }   
+        state.isGamePaused = !state.isGamePaused;
+    }
+}
+
+// Pausing and unpausing actions separately,
+// without actually changing isGamePaused state
+function unpause(config, state) {
+    if (state.intervalId === null) {
+        state.intervalId = setInterval(gameLoop, config.intervalTimeout, config, state);
+    }
+    document.getElementById("paused").style.visibility = "hidden";
+    document.getElementById("status").innerHTML = "Game Active";
+}
+function pause(state) {
+    if (state.intervalId !== null) {
+        clearInterval(state.intervalId);
+        state.intervalId = null;
+    }
+    document.getElementById("paused").style.visibility = "visible";
+    document.getElementById("status").innerHTML = "Game Paused";
+    state.snake.buffered = [];
+}
+
+// Called when an apple is eaten
+function incrementScore(state) {
+    document.getElementById("score").innerHTML = ++state.score;
+    if (state.score > state.bestScore) {
+        state.bestScore = state.score;
+        document.getElementById("bestScore").innerHTML = state.bestScore;
+    }
+}
+
+// Miscellaneous
+
+// Creates an array with elements from `start` (in.) to `end` (ex.)
+function range() {
+    let start, end;
+    switch (arguments.length) {
+        case 0:
+            start = 0, end = 0;
+            break;
+        case 1:
+            start = 0, end = arguments[0];
+            break;
+        default:
+            start = arguments[0], end = arguments[1];
+            break;
+    }
+    return [...new Array(end - start).keys().map(x => x + start)];
+}
+
+// Cartesian product of range(..) with itself
+function range2d(...args) {
+    return range(...args).flatMap(i => range(...args).map(j => [i, j]));
+}
+
+// Choose a random unoccupied tile
+function randomLocation(fieldSize, excluded = []) {
+    const locations = range2d(fieldSize)
+        .filter(([x, y]) => excluded.every(([ex, ey]) => !(ex === x && ey === y)));
+
+    if (locations.length > 0) {
+        const randIndex = Math.floor(Math.random() * locations.length);
+        return locations[randIndex];
+    } else {
+        return null;
+    }
+}
+
+// Initial values for global config and state.
+function getDefaultConfigAndState(canvasId) {
+    const canvas = document.getElementById(canvasId);
+
+    return [{
+        canvasSize: canvas.width,
+        isGridEnabled: true,
+        intervalTimeout: null,
+        fieldSize: null,
+        tileSize: null,
+        maxBufferedLen: 3,
+        snakeInitialSize: 3,
+    }, 
+    {
+        ctx: canvas.getContext("2d"),
+        apple: null,
+        snake: null,
+        intervalId: null,
+        isGamePaused: false,
+        isGameActive: false,
+        score: 0,
+        bestScore: 0,
+    }];
+}
+
+</script>
+</head>
+<body>
+    <p id="status">Welcome to the Snake game!</p>
+    <p>Score: <span id="score">0</span>&nbsp;&nbsp; Best: <span id="bestScore">0</span></p>
+    
+    <canvas id="field" width="1200" height="1200">Your browser does not support canvas, so you cannot play the game :(</canvas>
+    <p id="paused">PAUSED</p>
+
+    <div id="info">
+        <h4>Game info:</h4> <br>
+        <ul>
+            <li>Start a new game using the box on the right.</li>
+            <li>Use WASD or IJKL or arrows to change snake's direction.</li>
+            <li>Use P or Esc to (un)pause the game.</li>
+            <li>Your goal is to collect apples to grow and increase score.</li>
+            <li>You lose if you go into a wall or your tail.</li>
+        </ul>
+        <br/>
+        <span id="dismiss">[click here to dismiss]</span>
+    </div>
+
+    <div id="newGame">
+        <h4>Start new game</h4>
+        <hr/>
+
+        <span>
+            <label for="cfgGrid">Draw grid?</label>
+            <input type="checkbox" id="cfgGrid">
+        </span>
+
+        <span>
+            <label for="cfgField">Field size: </label>
+            <input type="number" id="cfgField" min="5" value="10" max="20">
+        </span>
+
+        <span>
+            <label for="cfgSpeed">Game speed (%): </label>
+            <input type="number" id="cfgSpeed" min="50" value="100" max="300" step="10">
+        </span>
+
+        <button id="newGameButton">Play</button>
+    </div>
+
+    <footer>by Timofei Likulin tlikulin@gmail.com</footer>
+
+    <script>
+        // The only global variables which are accessed as such only by event callbacks.
+        // All other functions receive it (or part of it) as arguments.
+        // config: only read while a game is active;
+        // state: being changed as a game is progressing;
+        const [$config, $state] = getDefaultConfigAndState("field");
+
+        document.addEventListener("keydown", keyDown);
+        document.getElementById("newGameButton").addEventListener("click", newGame);
+        document.getElementById("paused").addEventListener("click", togglePause);
+        document.getElementById("dismiss").addEventListener("click", () => {
+            document.getElementById("info").style.visibility = "hidden";
+        });
+    </script>
+</body>
+</html>
